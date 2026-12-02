@@ -1,4 +1,5 @@
-const _hideProblems = false;
+// details belong into the log, where the request id leads to them
+const _hideProblems = true;
 
 const _getImageFromHash_r = "/image/get";
 const _uploadImage_r = "/image/set";
@@ -26,7 +27,10 @@ require("dotenv").config();
 //while(true){}
 
 const multer = require("multer");
-const upload = multer({ storage: require("./images/storage").mstorage });
+const upload = multer({
+  storage: require("./images/storage").mstorage,
+  limits: { fileSize: 200 * 1024 * 1024, files: 200, fields: 50, fieldSize: 10 * 1024 * 1024 },
+});
 
 const api = require("./api");
 const { decorateReqFromLocalId } = require("./misc/local_id");
@@ -124,10 +128,6 @@ app.post("/api/secure" + _getImageFromHash_r, api.getFileFromHash);
 app.get("/api/secure/get/:hash", api.getFileFromHash_get);
 
 app.post("/api/secure" + _getDocFromPath_r, api.getDocFromPath);
-
-app.get("/error", (req, res) => {
-  throw Error("failed");
-});
 
 // MARK : 404
 app.use(function (req, res, next) {
