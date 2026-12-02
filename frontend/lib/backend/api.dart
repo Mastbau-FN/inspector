@@ -12,6 +12,7 @@ import 'package:MBG_Inspektionen/classes/data/checkcategory.dart';
 import 'package:MBG_Inspektionen/classes/data/checkpoint.dart';
 import 'package:MBG_Inspektionen/helpers/inspection_text.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:MBG_Inspektionen/backend/connectivity_check.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart'
     show CompressFormat, FlutterImageCompress;
@@ -583,9 +584,9 @@ class API {
       throw NoConnectionToBackendException(
           S.current!.nonetwork_forcedOfflineMode);
     final connection = await (Connectivity().checkConnectivity());
-    if (connection == ConnectivityResult.none)
+    if (!hasNetworkConnection(connection))
       throw NoConnectionToBackendException(S.current!.noNetworkAvailable);
-    if (connection == ConnectivityResult.mobile &&
+    if (usesMobileNetwork(connection) &&
         ((requestType != Helper.SimulatedRequestType.GET &&
                 !Options().useMobileNetworkForUpload) ||
             !Options().useMobileNetworkForDownload))

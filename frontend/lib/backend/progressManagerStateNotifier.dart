@@ -42,10 +42,11 @@ class UploadProgressWriter {
 
       if (progress != null) setProgress(progress);
       if (loading != null) setLoading(loading);
-
-      _initDone = true;
     } catch (e) {
       debugPrint('Error initializing UploadProgressWriter: $e');
+    } finally {
+      // awaitInitDone must not wait forever after an error
+      _initDone = true;
     }
   }
 

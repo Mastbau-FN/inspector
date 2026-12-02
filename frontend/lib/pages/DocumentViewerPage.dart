@@ -121,10 +121,17 @@ class DocumentViewerPage extends StatefulWidget {
   final String docupath;
   final String? scope;
 
+  @visibleForTesting
+  final Future<File?> Function(String path, {String? scope})? loadDocument;
+  @visibleForTesting
+  final Future<DocumentOpenResult> Function(File file)? openDocument;
+
   const DocumentViewerPage({
     Key? key,
     required this.docupath,
     this.scope,
+    this.loadDocument,
+    this.openDocument,
   }) : super(key: key);
 
   @override
@@ -144,23 +151,29 @@ class _DocumentViewerPageState extends State<DocumentViewerPage> {
   Future<void> _openDocument() async {
     try {
       // Fetch the Base64-encoded file from your API
-      final file =
-          await API().getDocument(widget.docupath, scope: widget.scope);
+      final load = widget.loadDocument ?? API().getDocument;
+      final file = await load(widget.docupath, scope: widget.scope);
 
       if (file == null || !await file.exists()) {
         throw StateError('Document not cached');
       }
 
+      // The user left the page while the document was loading.
+      if (!mounted) return;
+
       showToast(file.path);
-      final result = await openDocumentFile(file);
+      final open = widget.openDocument ?? openDocumentFile;
+      final result = await open(file);
       debugPrint('Document open result: ${result.mode} ${result.message}');
 
+      if (!mounted) return;
       setState(() {
         _isOpening = false;
         _message = result.message;
       });
     } catch (e) {
       debugPrint("Error opening document: $e");
+      if (!mounted) return;
       setState(() {
         _isOpening = false;
         _message = 'Failed to open document.';

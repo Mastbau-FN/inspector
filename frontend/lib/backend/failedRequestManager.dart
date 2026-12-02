@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:isolate';
 import 'dart:convert';
 import 'dart:io';
 
@@ -910,15 +909,85 @@ Future<void> _updateSyncNotification({
   }
 }
 
-/// Struktur, die wir an den Isolate übergeben (RootIsolateToken, SendPort usw.).
+/// [success] ist nur bei der abschließenden Meldung gesetzt.
+typedef SyncProgressCallback = void Function(
+  double overallProgress,
+  bool? success,
+  String? currentInspId,
+  double currentInspProgress,
+  String etaString,
+);
+
+/// Führt [sync] aus und liefert dessen Ergebnis. Endet immer, auch wenn [sync]
+/// eine Ausnahme wirft oder kein Ergebnis meldet, und meldet zum Schluss genau
+/// einmal das Ergebnis an [onProgress].
+@visibleForTesting
+Future<bool> runSyncWithProgress({
+  required Future<void> Function(SyncProgressCallback report) sync,
+  SyncProgressCallback? onProgress,
+}) async {
+  bool? result;
+
+  // Ein Fehler in der Anzeige darf den Upload nicht abbrechen.
+  void notify(double overall, bool? success, String? inspId, double inspProg,
+      String etaStr) {
+    try {
+      onProgress?.call(overall, success, inspId, inspProg, etaStr);
+    } catch (e) {
+      debugPrint('Fehler in der Sync-Fortschrittsanzeige: $e');
+    }
+  }
+
+  try {
+    await sync((overall, success, inspId, inspProg, etaStr) {
+      if (result != null) return;
+      if (success != null) {
+        result = success;
+      } else {
+        notify(overall, null, inspId, inspProg, etaStr);
+      }
+    });
+  } catch (e, stackTrace) {
+    debugPrint('Upload-Sync abgebrochen: $e\n$stackTrace');
+    result ??= false;
+  }
+
+  final success = result ?? false;
+  notify(1.0, success, null, 1.0, '');
+  return success;
+}
+
+/// Ruft [ping] regelmäßig auf, solange [body] läuft, auch wenn [body] eine
+/// Ausnahme wirft.
+@visibleForTesting
+Future<T> withSyncKeepAlive<T>({
+  required Future<void> Function() ping,
+  required Future<T> Function() body,
+  Duration interval = const Duration(seconds: 30),
+}) async {
+  final timer = Timer.periodic(interval, (_) async {
+    try {
+      await ping();
+    } catch (e) {
+      debugPrint('Keepalive-Signal fehlgeschlagen, ignoriere: $e');
+    }
+  });
+  try {
+    return await body();
+  } finally {
+    timer.cancel();
+  }
+}
+
+/// Struktur, die wir an den Upload übergeben (RootIsolateToken, Callback usw.).
 class _RetryFailedRequestsIsolateInput {
   final RootIsolateToken rootIsolateToken;
-  final SendPort progressSender;
+  final SyncProgressCallback report;
   final bool notificationsAllowed;
 
   const _RetryFailedRequestsIsolateInput({
     required this.rootIsolateToken,
-    required this.progressSender,
+    required this.report,
     required this.notificationsAllowed,
   });
 }
@@ -1165,7 +1234,8 @@ Future<void> _resetForceOfflineFlagsForAllLocalInspections() async {
 }
 
 /// Die eigentliche Isolate-Funktion mit Sortierung, Gruppierung, Fortschrittsanzeige & Benachrichtigung.
-_retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
+Future<void> _retryFailedRequestsIsolate(
+    _RetryFailedRequestsIsolateInput input) async {
   if (!kIsWeb) {
     BG.initialize(input.rootIsolateToken);
   }
@@ -1176,7 +1246,7 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
   // debugPrint('retry failed requests isolate init done');
 
   if (upsn.loading) {
-    input.progressSender.send((1.0, false, null, 1.0, ''));
+    input.report(1.0, false, null, 1.0, '');
     return;
   }
   await upsn.setLoading(true);
@@ -1206,7 +1276,7 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
     );
     final user = await API().user;
     if (user == null) {
-      input.progressSender.send((1.0, false, null, 1.0, ''));
+      input.report(1.0, false, null, 1.0, '');
       await upsn.setLoading(false);
       return;
     }
@@ -1219,7 +1289,7 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
         grouped.values.fold<int>(0, (acc, list) => acc + list.length);
 
     if (totalRequests == 0) {
-      input.progressSender.send((1.0, true, null, 1.0, ''));
+      input.report(1.0, true, null, 1.0, '');
       await upsn.setLoading(false);
       return;
     }
@@ -1227,8 +1297,8 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
     final progress = SyncProgress(totalRequests);
 
     // Erster Status
-    input.progressSender.send(
-        (0.0, null, '', 0.0, _formatDuration(progress.estimatedTimeRemaining)));
+    input.report(
+        0.0, null, '', 0.0, _formatDuration(progress.estimatedTimeRemaining));
     upsn.setProgress(0.0);
     await _updateSyncNotification(progress: progress, successSoFar: true);
 
@@ -1265,20 +1335,6 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
           // debugPrint('Fehler beim Senden der Start-Benachrichtigung: $e');
         }
       }
-    }
-
-    // Socket-Keepalive-Timer starten
-    Timer? keepAliveTimer;
-    if (!kIsWeb) {
-      keepAliveTimer = Timer.periodic(Duration(seconds: 30), (_) async {
-        try {
-          // Sende ein einfaches Signal an den Server, um die Verbindung aktiv zu halten
-          await API().tryNetwork(requestType: Helper.SimulatedRequestType.GET);
-          // debugPrint('Keepalive-Signal gesendet, um Socket aktiv zu halten');
-        } catch (e) {
-          debugPrint('Keepalive-Signal fehlgeschlagen, ignoriere: $e');
-        }
-      });
     }
 
     for (final inspId in grouped.keys) {
@@ -1699,7 +1755,7 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
         final inspProg = progress.currentInspectionProgress;
         final etaStr = _formatDuration(progress.estimatedTimeRemaining);
 
-        input.progressSender.send((overall, null, inspId, inspProg, etaStr));
+        input.report(overall, null, inspId, inspProg, etaStr);
         upsn.setProgress(overall);
 
         await _updateSyncNotification(
@@ -1709,9 +1765,6 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
         );
       }
     }
-
-    // Beende den Keepalive-Timer
-    keepAliveTimer?.cancel();
 
     if (success) {
       try {
@@ -1731,7 +1784,7 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
     final finalOverall = progress.overallProgress;
     debugPrint('Final overall progress: $finalOverall');
 
-    input.progressSender.send((finalOverall, success, null, 1.0, ''));
+    input.report(finalOverall, success, null, 1.0, '');
     await upsn.setProgress(finalOverall);
     await upsn.setSuccess(success);
     await upsn.setLoading(false);
@@ -1811,7 +1864,7 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
     }
   } catch (e, stackTrace) {
     debugPrint('Unerwarteter Fehler beim Upload-Sync: $e\n$stackTrace');
-    input.progressSender.send((1.0, false, null, 1.0, ''));
+    input.report(1.0, false, null, 1.0, '');
     await upsn.setSuccess(false);
   } finally {
     await upsn.setLoading(false);
@@ -2096,9 +2149,7 @@ class FailedRequestmanager {
   /// Startet den Upload, ggf. mit fortlaufender Progress-Callback.
   Future<bool> retryFailedrequests({
     required BuildContext context,
-    void Function(double overallProgress, bool? success, String? currentInspId,
-            double currentInspProgress, String etaString)?
-        onProgress,
+    SyncProgressCallback? onProgress,
   }) async {
     debugPrint('retry failed requests started');
 
@@ -2111,7 +2162,10 @@ class FailedRequestmanager {
       // Check Internet
       await API().tryNetwork(requestType: Helper.SimulatedRequestType.PUT);
     } catch (e) {
-      showToast('Keine funktionierende Internetverbindung');
+      // z.B. wenn Uploads über mobile Daten in den Einstellungen verboten sind
+      showToast(e is NoConnectionToBackendException && e.cause != null
+          ? e.toString()
+          : 'Keine funktionierende Internetverbindung');
       return false;
     }
 
@@ -2121,39 +2175,27 @@ class FailedRequestmanager {
       'Wir können dir eine Benachrichtigung über den Sync-Fortschritt senden.',
     );
 
-    bool finalSuccess = false;
-    final progressReceiver = ReceivePort();
-
-    final isolateInputData = _RetryFailedRequestsIsolateInput(
-      rootIsolateToken: RootIsolateToken.instance!,
-      progressSender: progressReceiver.sendPort,
-      notificationsAllowed: notificationsAllowed,
-    );
-
-    final subscription = progressReceiver.listen((msg) {
-      // msg: (double overall, bool? succ, String? inspId, double inspProg, String eta)
-      final (overall, maybeSuccess, inspId, inspProg, etaStr) =
-          msg as (double, bool?, String?, double, String);
-
-      if (maybeSuccess != null) {
-        // => Upload beendet
-        finalSuccess = maybeSuccess;
-        progressReceiver.close();
-      } else {
-        // => Zwischenschritt
-        onProgress?.call(overall, null, inspId, inspProg, etaStr);
-      }
-    });
-
     // Statt über ein echtes Isolate (spawn) auszulagern,
     // rufen wir hier direkt die Upload-Logik asynchron auf:
-    await _retryFailedRequestsIsolate(isolateInputData);
-
-    // Warten, bis sämtliche Nachrichten gelesen wurden:
-    await subscription.asFuture();
-
-    // Letztes "onProgress", um finalen Erfolg zu signalisieren:
-    onProgress?.call(1.0, finalSuccess, null, 1.0, '');
+    final finalSuccess = await runSyncWithProgress(
+      onProgress: onProgress,
+      sync: (report) {
+        Future<void> upload() =>
+            _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput(
+              rootIsolateToken: RootIsolateToken.instance!,
+              report: report,
+              notificationsAllowed: notificationsAllowed,
+            ));
+        if (kIsWeb) return upload();
+        return withSyncKeepAlive(
+          ping: () async {
+            await API()
+                .tryNetwork(requestType: Helper.SimulatedRequestType.GET);
+          },
+          body: upload,
+        );
+      },
+    );
 
     if (finalSuccess) {
       // Ensure all open dropdown pages rebuild and clear locally completed states.
