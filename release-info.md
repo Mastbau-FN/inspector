@@ -1,34 +1,31 @@
-# Änderungen in Version 288
+# Änderungen in Version 290
 
-## Backups
+## Synchronisation
 
-- ZIP-Backups enthalten korrekte UTF-8-Bytelängen auch bei Umlauten und Emoji in Projektnamen.
-- Leere Ordner lassen sich mit gängigen ZIP-Programmen fehlerfrei prüfen und öffnen.
-- Bestehende Backup-Ketten und ausstehende Upload-Aufträge bleiben erhalten.
+- Änderungen an einem offline angelegten Mangel bleiben erhalten, auch wenn er ein Foto hat.
+- Fehlt beim Hochladen ein einzelnes Foto, werden die übrigen trotzdem übertragen.
+- Antwortet der Server mit einem Fehler, bleibt die Änderung in der Warteschlange und gilt nicht als gespeichert.
+- Die Anzeige endet nach der Synchronisierung zuverlässig; ein Neustart der App ist nicht mehr nötig.
+- Die Sync-Ansicht benennt die übertragenen Änderungen verständlich.
+- Kann die Liste der Inspektionen nach dem Sync nicht geladen werden, bleiben die lokalen Inspektionen erhalten.
 
-## Android
+## Mobilfunk
 
-- Der Release verwendet denselben Flutter-Stand wie die auf dem Inspektionshandy geprüfte App.
-- Android 7.0 (API 24) oder neuer wird benötigt.
+- Die Einstellung für Uploads über Mobilfunk wirkt jetzt. Standardmäßig sind Uploads über Mobilfunk aus; Änderungen bleiben in der Warteschlange und werden im WLAN synchronisiert.
+- Ein fehlendes Netzwerk wird zuverlässig erkannt.
 
 ## Kamera
 
-- Haupt- und Selfie-Kamera zeigen eine aufrechte Vorschau mit korrekten Bildproportionen.
-- Selfies bleiben von der Live-Vorschau über die Aufnahmevorschau bis zur gespeicherten Datei gespiegelt.
-- Nach dem Auslösen erscheint während der Verarbeitung die Ladeanzeige; der kurzzeitig rote Fehlerbildschirm entfällt.
-- Abbrechen und Schließen während einer Aufnahme sind abgesichert. Zwischenzeitlich ausgewählte Bilder werden nicht von einer verspäteten Aufnahme überschrieben.
-- Kameraschalter, Blitz und Zoom bleiben auch bei wenig verfügbarer Höhe vollständig sichtbar.
+- Die Kamera startet direkt, nachdem die Berechtigung zum ersten Mal erteilt wurde.
 
 ## Dokumente
 
-- Dokumente aus zugewiesenen Inspektionen einschließlich ihrer Kategorien, Prüfpunkte und Mängel lassen sich sicher herunterladen.
-- Downloads werden gestreamt. Nicht erreichbare Projektablagen werden als Speicherfehler gemeldet, statt als erfolgreiche leere Liste zu erscheinen.
-- Foto-freie Untereinträge bleiben lesbar, solange die zugehörige Inspektionsablage erreichbar ist.
+- Wird eine Dokumentseite während des Ladens verlassen, öffnet sich das Dokument später nicht mehr unerwartet.
 
-## Backend
+## Löschen
 
-- Der Server verwendet Node.js 24.
-- Fehler, langsame Anfragen und Datenbankprobleme sind über Request-IDs zuordenbar; Zugangsdaten werden dabei nicht protokolliert.
-- Der Neustart bricht bei fehlgeschlagener Git-Aktualisierung oder ungültiger Serverkonfiguration vor dem Dienstwechsel ab.
+- Lehnt der Server das Löschen eines Eintrags ab, zeigt die App einen Hinweis.
 
-- update gradle & download view
+## Hinweis zur Installation
+
+- Vorher alles synchronisieren und ein Backup erstellen. Die neue Version über die vorhandene App installieren, die alte nicht deinstallieren.
