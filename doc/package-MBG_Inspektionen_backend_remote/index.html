@@ -113,6 +113,20 @@
 
 </dd>
 
+          <dt id="requireSuccessfulMutation" class="callable">
+  <span class="name"><a href="../package-MBG_Inspektionen_backend_remote/requireSuccessfulMutation.html">requireSuccessfulMutation</a></span><span class="signature">(<wbr><span class="parameter" id="requireSuccessfulMutation-param-res"><span class="type-annotation"><a href="https://pub.dev/documentation/http/1.2.2/http/Response-class.html">Response</a>?</span> <span class="parameter-name">res</span></span>)
+    <span class="returntype parameter">&#8594; <a href="https://pub.dev/documentation/http/1.2.2/http/Response-class.html">Response</a></span>
+  </span>
+  
+
+</dt>
+<dd>
+  A change counts as saved only if the backend confirmed it. Everything else has
+to fail, so that the request is kept in the offline queue.
+  
+
+</dd>
+
           <dt id="routesFromData" class="callable">
   <span class="name"><a href="../package-MBG_Inspektionen_backend_remote/routesFromData.html">routesFromData</a></span><span class="signature">&lt;<wbr><span class="type-parameter">DataT extends <a href="../package-MBG_Inspektionen_classes_dropdownClasses/Data-class.html">Data</a></span>&gt;</span><span class="signature">(<wbr><span class="parameter" id="routesFromData-param-data"><span class="type-annotation">DataT?</span> <span class="parameter-name">data</span></span>)
     <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>
@@ -136,6 +150,19 @@
 <dd>
   Validates a queued upload before the HTTP request is opened. This keeps a
 stale file reference distinguishable from transient network failures.
+  
+
+</dd>
+
+          <dt id="wasDeletionRejected" class="callable">
+  <span class="name"><a href="../package-MBG_Inspektionen_backend_remote/wasDeletionRejected.html">wasDeletionRejected</a></span><span class="signature">(<wbr><span class="parameter" id="wasDeletionRejected-param-body"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">body</span></span>)
+    <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span>
+  </span>
+  
+
+</dt>
+<dd>
+  Whether the backend answered that it did not delete an entry.
   
 
 </dd>
@@ -166,6 +193,7 @@ stale file reference distinguishable from transient network failures.
       <li><a href="../package-MBG_Inspektionen_backend_backup_server_snapshot/">backend/backup_server_snapshot</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_backup_sync_workflow/">backend/backup_sync_workflow</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_categoryProgressState/">backend/categoryProgressState</a></li>
+      <li><a href="../package-MBG_Inspektionen_backend_connectivity_check/">backend/connectivity_check</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_download_progress/">backend/download_progress</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_failedRequestManager/">backend/failedRequestManager</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_helpers/">backend/helpers</a></li>

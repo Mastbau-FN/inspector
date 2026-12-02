@@ -56,12 +56,7 @@
       
 <span class="returntype"><a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span>&gt;</span></span>
 <span class="name ">retryFailedrequests</span>(<wbr>{<ol class="parameter-list"> <li><span class="parameter" id="retryFailedrequests-param-context"><span>required</span> <span class="type-annotation"><a href="https://api.flutter.dev/flutter/widgets/BuildContext-class.html">BuildContext</a></span> <span class="parameter-name">context</span>, </span></li>
-<li><span class="parameter" id="retryFailedrequests-param-onProgress"><span class="type-annotation">void</span> <span class="parameter-name">onProgress</span>(<ol class="parameter-list"> <li><span class="parameter" id="param-overallProgress"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/double-class.html">double</a></span> <span class="parameter-name">overallProgress</span>, </span></li>
-<li><span class="parameter" id="param-success"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a>?</span> <span class="parameter-name">success</span>, </span></li>
-<li><span class="parameter" id="param-currentInspId"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">currentInspId</span>, </span></li>
-<li><span class="parameter" id="param-currentInspProgress"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/double-class.html">double</a></span> <span class="parameter-name">currentInspProgress</span>, </span></li>
-<li><span class="parameter" id="param-etaString"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">etaString</span>, </span></li>
-</ol>)?, </span></li>
+<li><span class="parameter" id="retryFailedrequests-param-onProgress"><span class="type-annotation"><a href="../../package-MBG_Inspektionen_backend_failedRequestManager/SyncProgressCallback.html">SyncProgressCallback</a>?</span> <span class="parameter-name">onProgress</span>, </span></li>
 </ol>})
 
       
@@ -78,9 +73,7 @@
   <h2><span>Implementation</span></h2>
   <pre class="language-dart"><code class="language-dart">Future&lt;bool&gt; retryFailedrequests({
   required BuildContext context,
-  void Function(double overallProgress, bool? success, String? currentInspId,
-          double currentInspProgress, String etaString)?
-      onProgress,
+  SyncProgressCallback? onProgress,
 }) async {
   debugPrint(&#39;retry failed requests started&#39;);
 
@@ -93,7 +86,10 @@
     &#47;&#47; Check Internet
     await API().tryNetwork(requestType: Helper.SimulatedRequestType.PUT);
   } catch (e) {
-    showToast(&#39;Keine funktionierende Internetverbindung&#39;);
+    &#47;&#47; z.B. wenn Uploads über mobile Daten in den Einstellungen verboten sind
+    showToast(e is NoConnectionToBackendException &amp;&amp; e.cause != null
+        ? e.toString()
+        : &#39;Keine funktionierende Internetverbindung&#39;);
     return false;
   }
 
@@ -103,39 +99,27 @@
     &#39;Wir können dir eine Benachrichtigung über den Sync-Fortschritt senden.&#39;,
   );
 
-  bool finalSuccess = false;
-  final progressReceiver = ReceivePort();
-
-  final isolateInputData = _RetryFailedRequestsIsolateInput(
-    rootIsolateToken: RootIsolateToken.instance!,
-    progressSender: progressReceiver.sendPort,
-    notificationsAllowed: notificationsAllowed,
-  );
-
-  final subscription = progressReceiver.listen((msg) {
-    &#47;&#47; msg: (double overall, bool? succ, String? inspId, double inspProg, String eta)
-    final (overall, maybeSuccess, inspId, inspProg, etaStr) =
-        msg as (double, bool?, String?, double, String);
-
-    if (maybeSuccess != null) {
-      &#47;&#47; =&gt; Upload beendet
-      finalSuccess = maybeSuccess;
-      progressReceiver.close();
-    } else {
-      &#47;&#47; =&gt; Zwischenschritt
-      onProgress?.call(overall, null, inspId, inspProg, etaStr);
-    }
-  });
-
   &#47;&#47; Statt über ein echtes Isolate (spawn) auszulagern,
   &#47;&#47; rufen wir hier direkt die Upload-Logik asynchron auf:
-  await _retryFailedRequestsIsolate(isolateInputData);
-
-  &#47;&#47; Warten, bis sämtliche Nachrichten gelesen wurden:
-  await subscription.asFuture();
-
-  &#47;&#47; Letztes &quot;onProgress&quot;, um finalen Erfolg zu signalisieren:
-  onProgress?.call(1.0, finalSuccess, null, 1.0, &#39;&#39;);
+  final finalSuccess = await runSyncWithProgress(
+    onProgress: onProgress,
+    sync: (report) {
+      Future&lt;void&gt; upload() =&gt;
+          _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput(
+            rootIsolateToken: RootIsolateToken.instance!,
+            report: report,
+            notificationsAllowed: notificationsAllowed,
+          ));
+      if (kIsWeb) return upload();
+      return withSyncKeepAlive(
+        ping: () async {
+          await API()
+              .tryNetwork(requestType: Helper.SimulatedRequestType.GET);
+        },
+        body: upload,
+      );
+    },
+  );
 
   if (finalSuccess) {
     &#47;&#47; Ensure all open dropdown pages rebuild and clear locally completed states.

@@ -87,7 +87,8 @@
     },
   );
 
-  parser(http.BaseResponse? res) =&gt; res?.forceRes()?.body;
+  parser(http.BaseResponse? res) =&gt;
+      requireSuccessfulMutation(res?.forceRes()).body;
 
   return RequestAndParser(rd: rd, parser: parser);
 }</code></pre>

@@ -116,7 +116,7 @@
           group[&#39;total&#39;] = (group[&#39;total&#39;] as int) + 1;
 
           &#47;&#47; Zähle die Request-Typen
-          final requestType = route.split(&#39;&#47;&#39;).first;
+          final requestType = syncRequestLabel(route);
           group[&#39;requestTypes&#39;][requestType] =
               (group[&#39;requestTypes&#39;][requestType] ?? 0) + 1;
 

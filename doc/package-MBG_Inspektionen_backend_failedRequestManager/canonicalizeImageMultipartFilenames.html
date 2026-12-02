@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no">
+  <meta name="description" content="API docs for the canonicalizeImageMultipartFilenames function from the failedRequestManager library, for the Dart programming language.">
+  <title>canonicalizeImageMultipartFilenames function - failedRequestManager library - Dart API</title>
+
+
+  
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet">
+  
+  <link rel="stylesheet" href="../static-assets/github.css?v1">
+  <link rel="stylesheet" href="../static-assets/styles.css?v1">
+  <link rel="icon" href="../static-assets/favicon.png?v1">
+  
+</head>
+
+<body data-base-href="../" data-using-base-href="false" class="light-theme">
+<div id="overlay-under-drawer"></div>
+<header id="title">
+  <span id="sidenav-left-toggle" class="material-symbols-outlined" role="button" tabindex="0">menu</span>
+  <ol class="breadcrumbs gt-separated dark hidden-xs">
+    <li><a href="../index.html">MBG_Inspektionen</a></li>
+    <li><a href="../package-MBG_Inspektionen_backend_failedRequestManager/">backend&#47;failedRequestManager.dart</a></li>
+    <li class="self-crumb">canonicalizeImageMultipartFilenames function</li>
+  </ol>
+  <div class="self-name">canonicalizeImageMultipartFilenames</div>
+  <form class="search navbar-right" role="search">
+    <input type="text" id="search-box" autocomplete="off" disabled class="form-control typeahead" placeholder="Loading search...">
+  </form>
+  <button class="toggle" id="theme-button" title="Toggle between light and dark mode" aria-label="Light and dark mode toggle">
+    <span id="dark-theme-button" class="material-symbols-outlined" aria-hidden="true">
+      dark_mode
+    </span>
+    <span id="light-theme-button" class="material-symbols-outlined" aria-hidden="true">
+      light_mode
+    </span>
+  </button>
+</header>
+<main>
+  <div
+      id="dartdoc-main-content"
+      class="main-content"
+      data-above-sidebar="package-MBG_Inspektionen_backend_failedRequestManager&#47;package-MBG_Inspektionen_backend_failedRequestManager-library-sidebar.html"
+      data-below-sidebar="">
+      <div>
+<h1><span class="kind-function">canonicalizeImageMultipartFilenames</span> function 
+ 
+</h1></div>
+
+    <section class="multi-line-signature">
+        
+  <div>
+    <ol class="annotation-list">
+        <li>@<a href="https://pub.dev/documentation/meta/1.17.0/meta/visibleForTesting-constant.html">visibleForTesting</a></li>
+    </ol>
+  </div>
+<span class="returntype"><a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>&gt;</span></span>&gt;</span></span>
+<span class="name ">canonicalizeImageMultipartFilenames</span>(<wbr><ol class="parameter-list single-line"> <li><span class="parameter" id="canonicalizeImageMultipartFilenames-param-req"><span class="type-annotation"><a href="../package-MBG_Inspektionen_classes_requestData/RequestData-class.html">RequestData</a></span> <span class="parameter-name">req</span></span></li>
+</ol>)
+
+        
+
+    </section>
+    
+<section class="desc markdown">
+  <p>Resolves the queued files of an image upload and returns those that no longer
+exist. They are dropped from the request, so that the remaining photos are
+still uploaded. Throws if none of the photos is left.</p>
+</section>
+
+
+    
+<section class="summary source-code" id="source">
+  <h2><span>Implementation</span></h2>
+  <pre class="language-dart"><code class="language-dart">@visibleForTesting
+Future&lt;List&lt;String&gt;&gt; canonicalizeImageMultipartFilenames(
+    RequestData req) async {
+  if (req.route != &#39;&#47;image&#47;set&#39;) return const [];
+  final names = req.multipartFileNames;
+  if (names == null || names.isEmpty) return const [];
+
+  final scope = _extractScopeFromRequest(req);
+  final updated = &lt;String&gt;[];
+  final used = &lt;String&gt;{};
+  final missing = &lt;String&gt;[];
+  MultipartFileUnavailableException? firstMissing;
+
+  for (final raw in names) {
+    final cleaned = raw.trim();
+    final base = _pathBasename(cleaned);
+    final baseNoLocalPrefix = base.startsWith(_localImagePrefix)
+        ? base.substring(_localImagePrefix.length)
+        : base;
+    final candidates = multipartFileCandidates(req, cleaned);
+    String? sourceName;
+    File? sourceFile;
+    String? lookupError;
+    for (final candidate in candidates) {
+      try {
+        final file = await OfflineProvider.localFile(candidate);
+        if (file.existsSync() &amp;&amp; file.lengthSync() &gt;= 5) {
+          sourceName = candidate;
+          sourceFile = file;
+          break;
+        }
+      } on FileSystemException catch (e) {
+        lookupError = e.message;
+      }
+    }
+
+    if (sourceName == null || sourceFile == null) {
+      final unavailable = MultipartFileUnavailableException(
+        cleaned,
+        reason: lookupError ??
+            &#39;queued upload file was not found in any known scope&#39;,
+        candidates: candidates,
+      );
+      &#47;&#47; An unreadable file may still exist, so the request has to be kept.
+      if (lookupError != null) throw unavailable;
+      missing.add(cleaned);
+      firstMissing ??= unavailable;
+      continue;
+    }
+
+    DateTime ts;
+    try {
+      ts = parseTimestampImageFilename(baseNoLocalPrefix) ??
+          sourceFile.statSync().changed;
+    } on FileSystemException catch (e) {
+      throw MultipartFileUnavailableException(
+        sourceName,
+        reason: e.message,
+        candidates: candidates,
+      );
+    }
+
+    String canonicalBase = formatTimestampImageFilename(ts);
+    while (used.contains(canonicalBase)) {
+      ts = ts.add(const Duration(seconds: 1));
+      canonicalBase = formatTimestampImageFilename(ts);
+    }
+    used.add(canonicalBase);
+
+    final sourceDirectory = _pathDirname(sourceName);
+    final targetDirectory =
+        sourceDirectory.isNotEmpty ? sourceDirectory : scope;
+    final canonicalName = targetDirectory.isNotEmpty
+        ? &#39;$targetDirectory&#47;$canonicalBase&#39;
+        : canonicalBase;
+
+    if (canonicalName != sourceName) {
+      try {
+        final dst = await OfflineProvider.localFile(canonicalName);
+        if (!dst.existsSync() || dst.lengthSync() &lt; 5) {
+          await dst.parent.create(recursive: true);
+          await sourceFile.copy(dst.path);
+        }
+        if (!dst.existsSync() || dst.lengthSync() &lt; 5) {
+          throw MultipartFileUnavailableException(
+            canonicalName,
+            reason: &#39;canonical upload copy is missing or truncated&#39;,
+            candidates: candidates,
+          );
+        }
+      } on MultipartFileUnavailableException {
+        rethrow;
+      } on FileSystemException catch (e) {
+        throw MultipartFileUnavailableException(
+          canonicalName,
+          reason: e.message,
+          candidates: candidates,
+        );
+      }
+    }
+
+    updated.add(canonicalName);
+  }
+
+  if (updated.isEmpty &amp;&amp; firstMissing != null) throw firstMissing;
+
+  req.multipartFileNames = updated;
+  return missing;
+}</code></pre>
+</section>
+
+
+  </div> <!-- /.main-content -->
+  <div id="dartdoc-sidebar-left" class="sidebar sidebar-offcanvas-left">
+    <!-- The search input and breadcrumbs below are only responsively visible at low resolutions. -->
+<header id="header-search-sidebar" class="hidden-l">
+  <form class="search-sidebar" role="search">
+    <input type="text" id="search-sidebar" autocomplete="off" disabled class="form-control typeahead" placeholder="Loading search...">
+  </form>
+</header>
+<ol class="breadcrumbs gt-separated dark hidden-l" id="sidebar-nav">
+    <li><a href="../index.html">MBG_Inspektionen</a></li>
+    <li><a href="../package-MBG_Inspektionen_backend_failedRequestManager/">failedRequestManager</a></li>
+    <li class="self-crumb">canonicalizeImageMultipartFilenames function</li>
+</ol>
+
+    <h5>failedRequestManager library</h5>
+    <div id="dartdoc-sidebar-left-content"></div>
+  </div><!--/.sidebar-offcanvas-left-->
+  <div id="dartdoc-sidebar-right" class="sidebar sidebar-offcanvas-right">
+  </div><!--/.sidebar-offcanvas-->
+</main>
+<footer>
+  <span class="no-break">
+    MBG_Inspektionen
+      1.2.9+59
+  </span>
+  
+</footer>
+
+
+<script src="../static-assets/highlight.pack.js?v1"></script>
+<script src="../static-assets/docs.dart.js"></script>
+
+</body>
+</html>
+

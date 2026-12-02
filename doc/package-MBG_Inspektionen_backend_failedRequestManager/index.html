@@ -77,7 +77,7 @@
 
 </dt>
 <dd>
-  Repräsentiert eine gruppierte Inspektion mit allen relevanten Informationen
+  
 </dd>
 
           <dt id="SyncProgress">
@@ -168,6 +168,21 @@ samt ETA zu verwalten.
 
 </dd>
 
+          <dt id="canonicalizeImageMultipartFilenames" class="callable">
+  <span class="name"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/canonicalizeImageMultipartFilenames.html">canonicalizeImageMultipartFilenames</a></span><span class="signature">(<wbr><span class="parameter" id="canonicalizeImageMultipartFilenames-param-req"><span class="type-annotation"><a href="../package-MBG_Inspektionen_classes_requestData/RequestData-class.html">RequestData</a></span> <span class="parameter-name">req</span></span>)
+    <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>&gt;</span></span>&gt;</span></span>
+  </span>
+  
+
+</dt>
+<dd>
+  Resolves the queued files of an image upload and returns those that no longer
+exist. They are dropped from the request, so that the remaining photos are
+still uploaded. Throws if none of the photos is left.
+  
+
+</dd>
+
           <dt id="deleteInspectionFromDevice" class="callable">
   <span class="name"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/deleteInspectionFromDevice.html">deleteInspectionFromDevice</a></span><span class="signature">(<wbr><span class="parameter" id="deleteInspectionFromDevice-param-inspection"><span class="type-annotation"><a href="../package-MBG_Inspektionen_classes_data_inspection_location/InspectionLocation-class.html">InspectionLocation</a></span> <span class="parameter-name">inspection</span></span>)
     <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter">void</span>&gt;</span></span>
@@ -237,6 +252,21 @@ retained because either may contain the only recoverable copy.
 
 </dd>
 
+          <dt id="runSyncWithProgress" class="callable">
+  <span class="name"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/runSyncWithProgress.html">runSyncWithProgress</a></span><span class="signature">(<wbr>{<span class="parameter" id="runSyncWithProgress-param-sync"><span>required</span> <span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter">void</span>&gt;</span></span> <span class="parameter-name">sync</span>(<span class="parameter" id="param-report"><span class="type-annotation"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/SyncProgressCallback.html">SyncProgressCallback</a></span> <span class="parameter-name">report</span></span>), </span><span class="parameter" id="runSyncWithProgress-param-onProgress"><span class="type-annotation"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/SyncProgressCallback.html">SyncProgressCallback</a>?</span> <span class="parameter-name">onProgress</span></span>})
+    <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span>&gt;</span></span>
+  </span>
+  
+
+</dt>
+<dd>
+  Führt <code>sync</code> aus und liefert dessen Ergebnis. Endet immer, auch wenn <code>sync</code>
+eine Ausnahme wirft oder kein Ergebnis meldet, und meldet zum Schluss genau
+einmal das Ergebnis an <code>onProgress</code>.
+  
+
+</dd>
+
           <dt id="selectRefreshedInspectionForDownload" class="callable">
   <span class="name"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/selectRefreshedInspectionForDownload.html">selectRefreshedInspectionForDownload</a></span><span class="signature">(<wbr><span class="parameter" id="selectRefreshedInspectionForDownload-param-current"><span class="type-annotation"><a href="../package-MBG_Inspektionen_classes_data_inspection_location/InspectionLocation-class.html">InspectionLocation</a></span> <span class="parameter-name">current</span>, </span><span class="parameter" id="selectRefreshedInspectionForDownload-param-refreshed"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../package-MBG_Inspektionen_classes_data_inspection_location/InspectionLocation-class.html">InspectionLocation</a></span>&gt;</span></span> <span class="parameter-name">refreshed</span></span>)
     <span class="returntype parameter">&#8594; <a href="../package-MBG_Inspektionen_classes_data_inspection_location/InspectionLocation-class.html">InspectionLocation</a>?</span>
@@ -259,8 +289,36 @@ retained because either may contain the only recoverable copy.
 </dt>
 <dd>
   Creation requests must establish server ids before dependent image uploads
-are patched and sent. The original chronological order is retained within
+are patched and sent, and updates are sent after the uploads. The original chronological order is retained within
 each dependency level.
+  
+
+</dd>
+
+          <dt id="syncRequestLabel" class="callable">
+  <span class="name"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/syncRequestLabel.html">syncRequestLabel</a></span><span class="signature">(<wbr><span class="parameter" id="syncRequestLabel-param-route"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">route</span></span>)
+    <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>
+  </span>
+  
+
+</dt>
+<dd>
+  Repräsentiert eine gruppierte Inspektion mit allen relevanten Informationen
+Verständliche Bezeichnung einer Anfrage für die Sync-Ansicht.
+  
+
+</dd>
+
+          <dt id="withSyncKeepAlive" class="callable">
+  <span class="name"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/withSyncKeepAlive.html">withSyncKeepAlive</a></span><span class="signature">&lt;<wbr><span class="type-parameter">T</span>&gt;</span><span class="signature">(<wbr>{<span class="parameter" id="withSyncKeepAlive-param-ping"><span>required</span> <span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter">void</span>&gt;</span></span> <span class="parameter-name">ping</span>(), </span><span class="parameter" id="withSyncKeepAlive-param-body"><span>required</span> <span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter">T</span>&gt;</span></span> <span class="parameter-name">body</span>(), </span><span class="parameter" id="withSyncKeepAlive-param-interval"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/Duration-class.html">Duration</a></span> <span class="parameter-name">interval</span> = <span class="default-value">const Duration(seconds: 30)</span></span>})
+    <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter">T</span>&gt;</span></span>
+  </span>
+  
+
+</dt>
+<dd>
+  Ruft <code>ping</code> regelmäßig auf, solange <code>body</code> läuft, auch wenn <code>body</code> eine
+Ausnahme wirft.
   
 
 </dd>
@@ -327,6 +385,20 @@ each dependency level.
 
   </dd>
 
+          
+  <dt id="SyncProgressCallback" class="callable">
+    <span class="name"><a href="../package-MBG_Inspektionen_backend_failedRequestManager/SyncProgressCallback.html">SyncProgressCallback</a></span><span class="signature">
+      <span class="returntype parameter">= void Function<span class="signature">(<span class="parameter" id="param-overallProgress"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/double-class.html">double</a></span> <span class="parameter-name">overallProgress</span>, </span><span class="parameter" id="param-success"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a>?</span> <span class="parameter-name">success</span>, </span><span class="parameter" id="param-currentInspId"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">currentInspId</span>, </span><span class="parameter" id="param-currentInspProgress"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/double-class.html">double</a></span> <span class="parameter-name">currentInspProgress</span>, </span><span class="parameter" id="param-etaString"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">etaString</span></span>)</span></span>
+    </span>
+    
+
+  </dt>
+  <dd>
+    <code>success</code> ist nur bei der abschließenden Meldung gesetzt.
+    
+
+  </dd>
+
       </dl>
     </section>
 
@@ -352,6 +424,7 @@ each dependency level.
       <li><a href="../package-MBG_Inspektionen_backend_backup_server_snapshot/">backend/backup_server_snapshot</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_backup_sync_workflow/">backend/backup_sync_workflow</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_categoryProgressState/">backend/categoryProgressState</a></li>
+      <li><a href="../package-MBG_Inspektionen_backend_connectivity_check/">backend/connectivity_check</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_download_progress/">backend/download_progress</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_failedRequestManager/">backend/failedRequestManager</a></li>
       <li><a href="../package-MBG_Inspektionen_backend_helpers/">backend/helpers</a></li>

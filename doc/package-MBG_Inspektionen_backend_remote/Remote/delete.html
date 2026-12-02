@@ -81,7 +81,12 @@
   return RequestAndParser(
       rd: rap.rd,
       parser: (x) async {
-        return (await rap.parser(x))?.body;
+        final body = (await rap.parser(x))?.body;
+        if (wasDeletionRejected(body)) {
+          _maybeShowToast(
+              &#39;Der Eintrag wurde nicht gelöscht, weil er von jemand anderem angelegt wurde.&#39;);
+        }
+        return body;
       });
 }</code></pre>
 </section>

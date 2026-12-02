@@ -81,9 +81,9 @@ throws <a href="../../package-MBG_Inspektionen_classes_exceptions/NoConnectionTo
     throw NoConnectionToBackendException(
         S.current!.nonetwork_forcedOfflineMode);
   final connection = await (Connectivity().checkConnectivity());
-  if (connection == ConnectivityResult.none)
+  if (!hasNetworkConnection(connection))
     throw NoConnectionToBackendException(S.current!.noNetworkAvailable);
-  if (connection == ConnectivityResult.mobile &amp;&amp;
+  if (usesMobileNetwork(connection) &amp;&amp;
       ((requestType != Helper.SimulatedRequestType.GET &amp;&amp;
               !Options().useMobileNetworkForUpload) ||
           !Options().useMobileNetworkForDownload))
