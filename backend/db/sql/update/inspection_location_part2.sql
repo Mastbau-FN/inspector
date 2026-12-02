@@ -1,15 +1,11 @@
+-- Only the inspection itself (EventID 1910, see #90). Texts the app does not
+-- know are sent as null and must keep their stored value.
 UPDATE "Events"  
 SET 
-"LangText" =$2,
-"Link" = COALESCE($3,"Link"),
-"LinkOrdner" = COALESCE($4,"LinkOrdner"),
-"Zusatz_Info" = $5,
-"ErDat" = $6 /*aktuelles Datum*/ 
+"LangText" = COALESCE($2,"LangText"),
+"Zusatz_Info" = COALESCE($3,"Zusatz_Info"),
+"ErDat" = $4 /*aktuelles Datum*/ 
 WHERE
--- "EREArt" -- @MbgBn hier: was wär hier die nummer um sicherzustellen dass es ein inspektionsort ist?
--- AND 
-("E1" = 0 OR "E1" is null)
-AND ("E2" = 0 OR "E2" is null)
-AND ("E3" = 0 OR "E3" is null)
+"EventID" = 1910
 AND "PjNr" = $1
 ;

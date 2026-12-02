@@ -17,6 +17,8 @@ const imgfiler = require("../images/filesystem");
 var assert = require('assert');
 
 const identifiers = require('../misc/identifiers').identifiers;
+const logger = require("../misc/logger");
+const { withoutClientPaths, safeFolderName } = require("../misc/client_paths");
 
 // MARK: Helpers
 
@@ -258,21 +260,21 @@ const getCheckPointDefects = (pjNr, category_index, check_point_index) =>
  */
 const addNew = async (data, KZL, Def_Login_ID) => {
   const folder = "set";
-  let ld = data.data;
+  let ld = withoutClientPaths(data.data);
   let params;
   let queryfile;
   switch (data.type) {
     case identifiers.category:
       queryfile = folder + "/check_categories";
-      params = [ld.PjNr, ld.KurzText, ld.LangText, ld.Link, ld.LinkOrdner, KZL, new Date()];
+      params = [ld.PjNr, ld.KurzText, ld.LangText, null, null, KZL, new Date()];
       break;
     case identifiers.checkpoint:
       queryfile = folder + "/check_points";
-      params = [ld.PjNr, ld.E1, ld.KurzText, ld.LangText, ld.Link, ld.LinkOrdner, KZL, new Date()];
+      params = [ld.PjNr, ld.E1, ld.KurzText, ld.LangText, null, null, KZL, new Date()];
       break;
     case identifiers.defect:
       queryfile = folder + "/check_point_defects";
-      params = [ld.PjNr, ld.E1, ld.E2, ld.KurzText, ld.LangText ?? "", ld.Zusatz_Info, ld.EREArt ?? 5204, ld.Link, ld.LinkOrdner, KZL, new Date()];
+      params = [ld.PjNr, ld.E1, ld.E2, ld.KurzText, ld.LangText ?? "", ld.Zusatz_Info, ld.EREArt ?? 5204, null, null, KZL, new Date()];
       break;
 
     default:
@@ -280,7 +282,7 @@ const addNew = async (data, KZL, Def_Login_ID) => {
       return;
   }
   let res = await queryFileWithParams(queryfile, params);
-  const newdata = { ...(data.data), ...(res[0]) }
+  const newdata = { ...ld, ...(res[0]) }
   try {
     await _addfoldername(newdata);
   } catch (_) {}
@@ -313,15 +315,15 @@ const update = async (body, Def_Login_ID) => {
       //console.log("updating category")
       //console.log(ld.Link);
       queryfile = folder + "/check_categories";
-      params = [ld.PjNr, ld.E1, ld.KurzText, ld.LangText, ld.Link, ld.LinkOrdner, ld.Zusatz_Info, new Date()]; //Zusatz_Info ist momentan nur in den defects selbst im frontend setzbar (aber wer weiss vllt solls das ja mal geben)
+      params = [ld.PjNr, ld.E1, ld.KurzText, ld.LangText, null, null, ld.Zusatz_Info, new Date()]; //Zusatz_Info ist momentan nur in den defects selbst im frontend setzbar (aber wer weiss vllt solls das ja mal geben)
       break;
     case identifiers.checkpoint:
       queryfile = folder + "/check_points";
-      params = [ld.PjNr, ld.E1, ld.E2, ld.KurzText, ld.LangText, ld.Link, ld.LinkOrdner, ld.Zusatz_Info, new Date()]; //Zusatz_Info ist momentan nur in den defects selbst im frontend setzbar (aber wer weiss vllt solls das ja mal geben)
+      params = [ld.PjNr, ld.E1, ld.E2, ld.KurzText, ld.LangText, null, null, ld.Zusatz_Info, new Date()]; //Zusatz_Info ist momentan nur in den defects selbst im frontend setzbar (aber wer weiss vllt solls das ja mal geben)
       break;
     case identifiers.defect:
       queryfile = folder + "/check_point_defects";
-      params = [ld.PjNr, ld.E1, ld.E2, ld.E3, ld.KurzText, ld.LangText ?? "", ld.EREArt ?? 5204, ld.Link, ld.LinkOrdner, ld.Zusatz_Info, new Date()];
+      params = [ld.PjNr, ld.E1, ld.E2, ld.E3, ld.KurzText, ld.LangText ?? "", ld.EREArt ?? 5204, null, null, ld.Zusatz_Info, new Date()];
       break;
     case identifiers.location:
       queryfile = folder + "/inspection_location";
@@ -330,9 +332,12 @@ const update = async (body, Def_Login_ID) => {
       ld.Wetter,
       ld.Wind,
       ld.Windrichtung]
-      params2 = [ld.PjNr, ld.LangText, ld.Link, ld.LinkOrdner, ld.Zusatz_Info, new Date()];
-
-      await queryFileWithParams(queryfile + "_part2", params2);
+      // the app serializes the text as `langText`
+      await queryFileWithParams(
+        queryfile + "_part2",
+        [ld.PjNr, ld.LangText ?? ld.langText ?? null, ld.Zusatz_Info ?? null, new Date()],
+        false
+      );
       break;
     
     default:
@@ -343,6 +348,50 @@ const update = async (body, Def_Login_ID) => {
   res.success = true;
   return res;
 }
+
+/**
+ * Stores which photo is the main image of an entry. Deliberately writes nothing
+ * else: uploads and main-image requests carry a snapshot of the entry that may be
+ * older than what has been saved in the meantime.
+ *
+ * @param body consisting of type and data, where data identifies the entry by PjNr and E1..E3
+ * @param {String} filename name of the photo inside the folder of the entry
+ * @returns whether an entry was found
+ */
+const setMainImage = async ({ type, data }, filename) => {
+  // an unresolved local id must not fall back to the parent entry
+  const levels = { location: 0, category: 1, checkpoint: 2, defect: 3 }[type];
+  if (levels == null || !(data?.PjNr > 0)) return false;
+  if (![data.E1, data.E2, data.E3].slice(0, levels).every((level) => level > 0)) return false;
+  data = {
+    PjNr: data.PjNr,
+    E1: levels > 0 ? data.E1 : 0,
+    E2: levels > 1 ? data.E2 : 0,
+    E3: levels > 2 ? data.E3 : 0,
+  };
+
+  const current = (await _magic_query(data, false)).rows[0];
+  if (current == null) return false;
+
+  const name = path.basename(convertpath(String(filename ?? "")));
+  if (name === "" || name === "." || name === "..") return false;
+
+  // the folder always comes from the database
+  let folder = convertpath(current.LinkOrdner ?? "").trim();
+  if (folder === "" && current.Link != null) {
+    const linkFolder = path.dirname(convertpath(current.Link));
+    folder = linkFolder === "." ? "" : linkFolder;
+  }
+  const res = await pool.asyncQuery(
+    `
+      UPDATE "Events"
+      SET "Link" = $5::varchar, "ErDat" = $6
+      WHERE "PjNr" = $1
+    ` + __magic_part(data),
+    [data.PjNr, data.E1 ?? 0, data.E2 ?? 0, data.E3 ?? 0, path.join(folder, name), new Date()]
+  );
+  return (res.rowCount ?? 0) > 0;
+};
 
 /**
  * Updates MGAUFTR.Login_ID_Pruefer to the currently logged-in user, but only if it differs.
@@ -388,63 +437,76 @@ const touchPruefer = async (pjNr, Def_Login_ID) => {
  * @returns an empty  Promise
  */
 const delete_ = async (data, KZL) => {
-  let ld = data.data;
+  const ld = withoutClientPaths(data.data);
+  const E1 = Number(ld.E1), E2 = Number(ld.E2 ?? 0), E3 = Number(ld.E3 ?? 0);
 
   /// checks if the given dta fits the type
   assert(
-    (data.type == identifiers.category
-      && ld.E1
-      && !ld.E2
-      && !ld.E3
-    )
-    ||
-    (data.type == identifiers.checkpoint
-      && ld.E1
-      && ld.E2
-      && !ld.E3
-    )
-    ||
-    (data.type == identifiers.defect
-      && ld.E1
-      && ld.E2
-      && ld.E3
-    )
-  )
+    (data.type == identifiers.category && E1 > 0 && !E2 && !E3)
+    || (data.type == identifiers.checkpoint && E1 > 0 && E2 > 0 && !E3)
+    || (data.type == identifiers.defect && E1 > 0 && E2 > 0 && E3 > 0)
+  );
+  const params = [ld.PjNr, E1, E2 || 0, E3 || 0];
+
+  // The folder can only be looked up while the entry still exists, but photos are
+  // removed only after the database has accepted the deletion.
+  let folder = null;
   try {
-    //delete image folders
-    ld = await _addfoldername(ld)
-    if (typeof ld.LinkOrdner === "string" && ld.LinkOrdner.trim().length > 4) {
-      await fsp.rm(
-        require('../images/filesystem').formatpath(ld.LinkOrdner),
-        { recursive: true, force: true }
-      );
-    }
-  } catch (error) {}
-
-  switch (data.type) {
-    case(identifiers.category):
-    //console.log(await (await getCheckPoints(ld.pjNr, ld.E1)).hashImagesAndCreateIds())
-      for (let checkpoint of (await getCheckPoints(ld.PjNr, ld.E1))) {
-        for (let defect of await getCheckPointDefects(ld.PjNr, checkpoint.E1, checkpoint.E2)) {
-          let res1 = await queryFileWithParams("delete/delete", [ld.PjNr, defect.E1 ?? 0, defect.E2 ?? 0, defect.E3 ?? 0, KZL]);//, false,true);
-        }
-        let res2 = await queryFileWithParams("delete/delete", [ld.PjNr, checkpoint.E1 ?? 0, checkpoint.E2 ?? 0, ld.E3 ?? 0, KZL]);//, false,true);
-      }
-    break;
-    
-    case(identifiers.checkpoint):
-      for (let defect of await getCheckPointDefects(ld.PjNr, ld.E1,ld.E2)) {
-        let res1 = await queryFileWithParams("delete/delete", [ld.PjNr, defect.E1 ?? 0, defect.E2 ?? 0, defect.E3 ?? 0, KZL]);//, false,true);
-      }
-    break;
+    folder = await _deletableFolder({ ...ld, E1, E2: E2 || 0, E3: E3 || 0 });
+  } catch (error) {
+    logger.logEvent("warn", "sync", "delete-folder-lookup-failed", null, logger.errorContext(error));
   }
-  
-  let res = await queryFileWithParams("delete/delete", [ld.PjNr, ld.E1 ?? 0, ld.E2 ?? 0, ld.E3 ?? 0, KZL]);
 
+  const res = await queryFileWithParams("delete/delete_tree", [...params, KZL]);
+  if (res.length === 0) {
+    // Repeating a deletion that already happened is fine, an existing entry that
+    // was not removed belongs to someone else.
+    const remaining = await queryFileWithParams("get/tree_exists", params, false);
+    res.success = remaining.length === 0;
+    if (!res.success) {
+      res.reason = "not_permitted";
+      logger.logEvent("warn", "sync", "delete-not-permitted", null, {
+        type: data.type, PjNr: ld.PjNr, E1, E2, E3,
+      });
+    }
+    return res;
+  }
 
+  if (folder != null) {
+    try {
+      await fsp.rm(folder, { recursive: true, force: true });
+    } catch (error) {
+      logger.logEvent("warn", "sync", "delete-folder-failed", null, logger.errorContext(error));
+    }
+  }
   res.success = true;
   return res;
 }
+
+/// The photo folder of an entry, but only when it lies strictly inside the folder
+/// of its inspection. Anything else is never removed recursively.
+const _deletableFolder = async (data) => {
+  const [inspection] = await queryFileWithParams("get/root_folder", [data.PjNr, _ID_], false);
+  const inspectionFolder = inspection?.LinkOrdner ||
+    (inspection?.Link ? path.dirname(convertpath(inspection.Link)) : null);
+  if (!inspectionFolder || inspectionFolder === ".") return null;
+
+  const entry = (await _magic_query(data)).rows[0];
+  const entryFolder = entry?.LinkOrdner ||
+    (entry?.Link ? path.dirname(convertpath(entry.Link)) : null);
+  if (!entryFolder || entryFolder === ".") return null;
+
+  const root = path.resolve(imgfiler.formatpath(inspectionFolder));
+  const folder = path.resolve(imgfiler.formatpath(entryFolder));
+  const relative = path.relative(root, folder);
+  const inside = relative !== "" && relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  if (!inside) {
+    logger.logEvent("warn", "sync", "delete-folder-outside-inspection", null, { PjNr: data.PjNr });
+    return null;
+  }
+  return folder;
+};
 
 const convertpath = (winpath) =>
   winpath.split(path.win32.sep).join(path.posix.sep);
@@ -496,7 +558,7 @@ const getLink = async (data, andSet = true, recursion_num = 0) => {
       // }else{
       //   
       const new_name = (_backup.Index ?? "TODO_INDEX")+"_"+(_backup.KurzText ?? "TODO_KURZTEXT");
-      return new_name;
+      return safeFolderName(new_name);
      // }
    
      
@@ -526,7 +588,14 @@ const getLink = async (data, andSet = true, recursion_num = 0) => {
   let filename = path.basename(convertpath(_link));
 
   const res = { rootfolder, link, filename };
-  if (andSet) _magic_setLink(data, res);
+  if (andSet) {
+    // has to be finished before anything else changes the link of this entry
+    try {
+      await _magic_setLink(data, res);
+    } catch (error) {
+      logger.logEvent("warn", "backend", "set-link-failed", null, logger.errorContext(error));
+    }
+  }
 
   return res;
 };
@@ -552,7 +621,7 @@ const _pathFromHashCache = (hash) => {
 const _pathFromHashInContext = async (hash, dataContext) => {
   if (dataContext == null || typeof dataContext !== "object") return null;
   try {
-    const linkData = await getLink(dataContext, false);
+    const linkData = await getLink(withoutClientPaths(dataContext), false);
     if (
       linkData == null ||
       !linkData.rootfolder ||
@@ -638,6 +707,7 @@ module.exports = {
 
   addNew,
   update,
+  setMainImage,
   touchPruefer,
   delete_,
 

@@ -1,7 +1,7 @@
 const pathm = require("path");
 
 const files = require("./filesystem");
-const rootfolder = require("../db/queries").getLink;
+const queries = require("../db/queries");
 
 const { memorize_link } = require("./hash");
 
@@ -13,6 +13,7 @@ const {
 } = require("../options");
 
 const { decorateDataFromLocalId } = require("../misc/local_id");
+const { withoutClientPaths } = require("../misc/client_paths");
 const logger = require("../misc/logger");
 
 const TIMESTAMP_JPG_PATTERN = /^\d{2}_\d{2}_\d{4}_\d{2}_\d{2}_\d{2}\.jpg$/i;
@@ -135,6 +136,28 @@ function getStoredFilename(file) {
   return _fallbackTimestampName(file.fieldname) ?? formatTimestampJpg(new Date());
 }
 
+class UploadLoginError extends Error {
+  constructor(cause) {
+    super("wrong credentials", { cause });
+    this.code = "UPLOAD_LOGIN_REQUIRED";
+  }
+}
+
+/// The app sends the credentials before the files, so nothing has to be written
+/// for a request that is going to be rejected anyway.
+function _authenticateUpload(req) {
+  if (!req.__upload_login) {
+    req.__upload_login = (async () => {
+      let user = req.body?.user;
+      if (typeof user === "string") user = JSON.parse(user);
+      return await queries.getValidUser(user);
+    })().catch((error) => {
+      throw new UploadLoginError(error);
+    });
+  }
+  return req.__upload_login;
+}
+
 const mstorage = multer.diskStorage({
   //done?: we currently store everything in the root dir, but we want to add into specific subdir that needs to be extracted from req.body.thingy.E1 etc
   destination: (req, file, cb) => {
@@ -179,7 +202,7 @@ const mstorage = multer.diskStorage({
 
     phase = "decorate-local-id";
     try {
-      req.body.data = decorateDataFromLocalId(req.body.data);
+      req.body.data = decorateDataFromLocalId(withoutClientPaths(req.body.data));
     } catch (e) {
       _uploadWarn(req, "decorate-local-id-failed", {
         ...logger.errorContext(e),
@@ -194,7 +217,7 @@ const mstorage = multer.diskStorage({
       resolvedE2: req.body?.data?.E2,
       resolvedE3: req.body?.data?.E3,
     });
-    return rootfolder(req.body.data).then((rf) => {
+    return _authenticateUpload(req).then(() => queries.getLink(req.body.data)).then((rf) => {
         phase = "prepare-target-directory";
         const fsLink = _normalizeLinkForFilesystem(rf.rootfolder, rf.link);
         const targetPath = _resolveTargetDirectory(rf.rootfolder, fsLink);
@@ -263,4 +286,5 @@ const mstorage = multer.diskStorage({
 
 module.exports = {
   mstorage,
+  UploadLoginError,
 };

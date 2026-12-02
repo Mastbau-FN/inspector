@@ -78,7 +78,7 @@ app.get("/", (request, response) => {
 app.post(
   "/api/secure" + _uploadImage_r,
   auth.api_wall,
-  upload.any(),
+  auth.upload_errors(upload.any()),
   generateFieldParser(["data","user"]),//req.body.data/user = JSON.parse(...)
   decorateReqFromLocalId,
   auth.login_wall,

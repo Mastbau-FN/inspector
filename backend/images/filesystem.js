@@ -49,6 +49,15 @@ const removeSystemMetadataFilesFromDirectory = async (directoryPath) => {
   return removedFiles;
 };
 
+/// drive and relative paths are always below the root path
+const _belowRoot = (candidate) => {
+  if (root_path && root_path.length > 0 &&
+      !isWithinDirectory(pathm.resolve(root_path), pathm.resolve(candidate))) {
+    throw fileError("FORBIDDEN_PATH", "Path is outside of the file storage");
+  }
+  return candidate;
+};
+
 ///removes the drive and replaces it with our given root path
 const formatpath = (path) => {
   const raw = String(path ?? "").replace(/\\/g, "/").trim();
@@ -66,18 +75,18 @@ const formatpath = (path) => {
     const tail = (driveWithColon[2] ?? "")
       .split("/")
       .filter((p) => p.length > 0);
-    return pathm.join(root_path ?? "", drive, ...tail);
+    return _belowRoot(pathm.join(root_path ?? "", drive, ...tail));
   }
 
   const parts = raw.split("/").filter((p) => p.length > 0);
   if (parts.length > 0 && /^[A-Za-z]$/.test(parts[0])) {
     const drive = parts.shift();
-    return pathm.join(root_path ?? "", drive, ...parts);
+    return _belowRoot(pathm.join(root_path ?? "", drive, ...parts));
   }
 
   // Fallback for regular relative paths.
   if (root_path && root_path.length > 0) {
-    return pathm.join(root_path, raw);
+    return _belowRoot(pathm.join(root_path, raw));
   }
   return pathm.normalize(raw);
 };

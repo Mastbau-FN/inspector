@@ -252,7 +252,7 @@ const touchPruefer = (req, res, next) =>
 const delete_ = (req, res, next) =>
   errsafejson(
     async () => (await queries.delete_(req.body, req.user.KZL)),
-    (json) => ({ success: json.success, id: json.Index }),
+    (json) => ({ success: json.success, id: json[0]?.Index, reason: json.reason }),
     res,
     next,
     { operation: "delete", scope: "sync" }
@@ -287,23 +287,21 @@ const deleteImgByHash = (req, res, next) =>
     { operation: "delete-image", scope: "sync" }
   );
 
-const setMainImgByHash = async (req, res, next) => {
-  if(req.body.hash!=null){
-    const pathparts = imghasher.getPathFromHash(req.body.hash);
-    if(pathparts.link!=null && pathparts.filename!=null){
-      const newLink = path.join(pathparts.link, pathparts.filename); // LinkOrdner+/+filename 
-      // const newLink = path.join(pathparts.filename); // LinkOrdner+/+filename 
-      req.body.data.Link = newLink;
-    }else {
-      _logRequest("warn", req, "set-main-image-invalid-hash", {
-        hash: req.body.hash,
-      });
-    } 
-  }else{
-    _logRequest("warn", req, "set-main-image-missing-hash", {});
-  }
-  await update(req, res, next);
-};
+const setMainImgByHash = (req, res, next) =>
+  errsafejson(
+    async () => {
+      const { filename } = imghasher.getPathFromHash(req.body?.hash);
+      if (filename == null || req.body?.data == null) {
+        _logRequest("warn", req, "set-main-image-invalid-hash", { hash: req.body?.hash });
+        return { updated: false };
+      }
+      return { updated: await queries.setMainImage(req.body, filename) };
+    },
+    (json) => ({ message: json.updated ? "updated the entry" : "main image unchanged", query_result: json }),
+    res,
+    next,
+    { operation: "set-main-image", scope: "sync" }
+  );
 
 function guessImageContentType(filename) {
   const name = (filename ?? '').toLowerCase();
@@ -408,44 +406,18 @@ const fileUpload = async (req, res) => {
   // If this upload is the first image for the datapoint, set it as main image.
   // This has to happen here (after auth/login middleware) and not inside multer storage.
   try {
-    const pendingHash = req.__pending_set_main_hash;
     const pendingLink = req.__pending_set_main_link;
-    if (pendingHash && req.body && req.body.data) {
+    if (req.__pending_set_main_hash && pendingLink && req.body?.data) {
       // Ensure body data is an object.
       if (typeof req.body.data === "string") {
         try {
           req.body.data = JSON.parse(req.body.data);
         } catch (_) {}
       }
-      const pathparts = imghasher.getPathFromHash(pendingHash);
-      if (pendingLink) {
-        req.body.hash = pendingHash;
-        req.body.data.Link = pendingLink;
-        const defLoginId =
-          req.user?.Def_Login_ID ??
-          req.user?.def_login_id ??
-          req.user?.Login_ID_Pruefer ??
-          req.user?.login_id_pruefer ??
-          null;
-        if (defLoginId != null) {
-          await queries.update(req.body, defLoginId);
-        } else {
-          _uploadWarn(req, "main-image-update-skipped", { hash: pendingHash });
-        }
-      } else if (pathparts?.link != null && pathparts?.filename != null) {
-        req.body.hash = pendingHash;
-        req.body.data.Link = path.join(pathparts.link, pathparts.filename);
-        const defLoginId =
-          req.user?.Def_Login_ID ??
-          req.user?.def_login_id ??
-          req.user?.Login_ID_Pruefer ??
-          req.user?.login_id_pruefer ??
-          null;
-        if (defLoginId != null) {
-          await queries.update(req.body, defLoginId);
-        } else {
-          _uploadWarn(req, "main-image-update-skipped", { hash: pendingHash });
-        }
+      // Never save the rest of the body: for queued uploads it is older than
+      // changes that were synchronized before the photo.
+      if (!(await queries.setMainImage(req.body, path.basename(pendingLink)))) {
+        _uploadWarn(req, "main-image-update-skipped", { hash: req.__pending_set_main_hash });
       }
     }
   } catch (e) {

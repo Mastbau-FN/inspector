@@ -31,7 +31,18 @@ const login_wall = async (req, res, next) => {
   }
 };
 
+/// answers uploads that were rejected before anything was written like login_wall does
+const upload_errors = (middleware) => (req, res, next) =>
+  middleware(req, res, (error) => {
+    if (error?.code !== "UPLOAD_LOGIN_REQUIRED") return next(error);
+    logger.logEvent("warn", "auth", "upload-login-rejected", req, {
+      ...logger.errorContext(error.cause ?? error),
+    });
+    return res.status(403).json({ error: "wrong credentials" });
+  });
+
 module.exports = {
   api_wall,
   login_wall,
+  upload_errors,
 };
