@@ -94,6 +94,10 @@ class CameraModel extends ChangeNotifier {
   int _controllerGeneration = 0;
   bool _disposed = false;
 
+  /// Ob die Kamera noch startet. Dabei kann Android nach der Berechtigung fragen.
+  bool get isStarting =>
+      _controllerFuture != null && !(_controller?.value.isInitialized ?? false);
+
   // Zoom-Modell
   final ZoomModel _zoomModel = ZoomModel();
   ZoomModel get zoomM => _zoomModel;
@@ -453,6 +457,8 @@ class CameraModel extends ChangeNotifier {
       showToast("Keine Kamera verfügbar");
       debugPrint(e.toString());
     }
+    // Ein Fehlschlag darf spätere Versuche nicht verhindern.
+    _availableCamerasFuture = null;
     return [];
   }
 

@@ -62,7 +62,11 @@ class _CameraPreviewOnlyState extends State<CameraPreviewOnly>
       if (mounted) setState(() {});
     } else {
       final model = _model;
-      if (model != null) unawaited(model.disposeCamera());
+      if (model == null) return;
+      // Die Berechtigungsabfrage macht die App nur inaktiv. Ein Freigeben
+      // würde den Start abbrechen, der gerade auf die Antwort wartet.
+      if (state == AppLifecycleState.inactive && model.isStarting) return;
+      unawaited(model.disposeCamera());
     }
   }
 

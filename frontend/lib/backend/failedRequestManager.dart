@@ -1884,6 +1884,19 @@ Future<void> _retryFailedRequestsIsolate(
 }
 
 /// Repräsentiert eine gruppierte Inspektion mit allen relevanten Informationen
+/// Verständliche Bezeichnung einer Anfrage für die Sync-Ansicht.
+@visibleForTesting
+String syncRequestLabel(String route) => switch (route) {
+      '/set' => 'Neu',
+      '/update' => 'Geändert',
+      '/delete' => 'Gelöscht',
+      '/image/set' => 'Foto-Uploads',
+      '/deleteImgH' => 'Gelöschte Fotos',
+      '/setMainImgH' => 'Vorschaubild',
+      '/pruefer/touch' => 'Prüfer',
+      _ => 'Sonstige',
+    };
+
 class GroupedInspection {
   final String pjNr;
   final List<String> requests;
@@ -2094,7 +2107,7 @@ class FailedRequestmanager {
             group['total'] = (group['total'] as int) + 1;
 
             // Zähle die Request-Typen
-            final requestType = route.split('/').first;
+            final requestType = syncRequestLabel(route);
             group['requestTypes'][requestType] =
                 (group['requestTypes'][requestType] ?? 0) + 1;
 
