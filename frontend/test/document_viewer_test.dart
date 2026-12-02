@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:MBG_Inspektionen/pages/DocumentViewerPage.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_file/open_file.dart';
 
@@ -63,6 +66,104 @@ void main() {
     expect(defaultCalls, hasLength(1));
     expect(defaultCalls.single, contains('plan.pdf'));
     expect(defaultCalls.single, contains('application/pdf'));
+  });
+
+  group('page', () {
+    const toasts = MethodChannel('PonnamKarthik/fluttertoast');
+
+    setUp(() => TestWidgetsFlutterBinding.ensureInitialized()
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(toasts, (call) async => true));
+    tearDown(() => TestWidgetsFlutterBinding.ensureInitialized()
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(toasts, null));
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
+
+    testWidgets('does not open a document after the page was left',
+        (tester) async {
+      final file = (await tester.runAsync(() => _tempFile('late.pdf')))!;
+      final download = Completer<File?>();
+      var opened = 0;
+
+      await tester.pumpWidget(MaterialApp(
+        home: DocumentViewerPage(
+          docupath: 'late.pdf',
+          loadDocument: (_, {scope}) => download.future,
+          openDocument: (_) async {
+            opened++;
+            return const DocumentOpenResult(DocumentOpenMode.defaultApp, 'ok');
+          },
+        ),
+      ));
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      download.complete(file);
+      await settle(tester);
+
+      expect(opened, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ignores a failed download after the page was left',
+        (tester) async {
+      final download = Completer<File?>();
+      await tester.pumpWidget(MaterialApp(
+        home: DocumentViewerPage(
+          docupath: 'late.pdf',
+          loadDocument: (_, {scope}) => download.future,
+        ),
+      ));
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      download.completeError(const SocketException('offline'));
+      await settle(tester);
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ignores the result if the page is left while opening',
+        (tester) async {
+      final file = (await tester.runAsync(() => _tempFile('open.pdf')))!;
+      final opening = Completer<DocumentOpenResult>();
+      var opened = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: DocumentViewerPage(
+          docupath: 'open.pdf',
+          loadDocument: (_, {scope}) async => file,
+          openDocument: (_) {
+            opened++;
+            return opening.future;
+          },
+        ),
+      ));
+      await settle(tester);
+      expect(opened, 1);
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      opening.complete(
+          const DocumentOpenResult(DocumentOpenMode.defaultApp, 'ok'));
+      await settle(tester);
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('opens the document while the page is visible', (tester) async {
+      final file = (await tester.runAsync(() => _tempFile('plan.pdf')))!;
+      await tester.pumpWidget(MaterialApp(
+        home: DocumentViewerPage(
+          docupath: 'plan.pdf',
+          loadDocument: (_, {scope}) async => file,
+          openDocument: (_) async =>
+              const DocumentOpenResult(DocumentOpenMode.defaultApp, 'opened'),
+        ),
+      ));
+      await settle(tester);
+
+      expect(find.text('opened'), findsOneWidget);
+    });
   });
 }
 

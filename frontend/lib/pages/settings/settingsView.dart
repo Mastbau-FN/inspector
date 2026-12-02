@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:awesome_notifications/awesome_notifications.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:MBG_Inspektionen/backend/connectivity_check.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 
 import 'package:MBG_Inspektionen/backend/api.dart';
@@ -800,6 +801,25 @@ class InspectionData extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Nach dem Sync läuft keine Inspektion mehr: Was nicht mehr in der
+  /// Warteschlange steht, ist abgeschlossen; [remaining] ist noch offen.
+  void finishSync(List<GroupedInspection> remaining) {
+    final open = {
+      for (final inspection in remaining) inspection.pjNr: inspection
+    };
+    for (final inspection in analyzedInspections ?? <GroupedInspection>[]) {
+      if (!open.containsKey(inspection.pjNr)) {
+        markAsCompleted(inspection.pjNr);
+      }
+    }
+    completedInspections.removeWhere(open.containsKey);
+    analyzedInspections = analyzedInspections
+        ?.map((inspection) => open[inspection.pjNr] ?? inspection)
+        .toList();
+    inspectionProgress = {};
+    notifyListeners();
+  }
+
   void setAnalyzing(bool analyzing) {
     isAnalyzing = analyzing;
     notifyListeners();
@@ -954,7 +974,7 @@ class _UploadSyncTileState extends State<_UploadSyncTile> {
       hasInternet = false;
     }
 
-    if (connectivityResult == ConnectivityResult.none || !hasInternet) {
+    if (!hasNetworkConnection(connectivityResult) || !hasInternet) {
       debugPrint('No internet connection detected');
       showToast('Keine Internetverbindung');
       await AwesomeNotifications().createNotification(
@@ -1030,6 +1050,7 @@ class _UploadSyncTileState extends State<_UploadSyncTile> {
 
       debugPrint('Starting sync process...');
       showToast('Synchronisierung wird gestartet...');
+      var syncRunning = true;
       bool success = await FailedRequestmanager().retryFailedrequests(
         context: navigatorContext,
         onProgress: (overall, maybeSuccess, inspId, inspProg, etaStr) async {
@@ -1072,12 +1093,9 @@ class _UploadSyncTileState extends State<_UploadSyncTile> {
             debugPrint('Error extracting PJNr: $e');
           }
 
-          if (mounted) {
+          // Verspätete Zwischenschritte dürfen den Endstand nicht überschreiben
+          if (mounted && syncRunning) {
             inspectionData.updateProgress(pjNr, inspProg);
-          }
-
-          if (mounted && maybeSuccess == true && inspProg >= 1.0) {
-            inspectionData.markAsCompleted(pjNr);
           }
 
           try {
@@ -1093,7 +1111,10 @@ class _UploadSyncTileState extends State<_UploadSyncTile> {
           }
         },
       );
+      syncRunning = false;
       debugPrint('Sync finished: $success');
+      final remaining = await FailedRequestmanager().getGroupedFailedRequests();
+      if (mounted) inspectionData.finishSync(remaining);
       await _checkSyncStatus();
       if (success) {
         showToast('Synchronisierung erfolgreich abgeschlossen');

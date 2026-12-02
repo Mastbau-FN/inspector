@@ -35,6 +35,7 @@ const upload = multer({
 const api = require("./api");
 const { decorateReqFromLocalId } = require("./misc/local_id");
 const logger = require("./misc/logger");
+const { applyServerTimeouts } = require("./misc/server_timeouts");
 
 const identifiers = require('./misc/identifiers').identifiers;
 
@@ -166,7 +167,7 @@ app.use("/api/", function (err, req, res, next) {
 // });
 
 if (isInsecure) {
-  var httpServer = http.createServer(app);
+  var httpServer = applyServerTimeouts(http.createServer(app));
   httpServer.listen(port, () => {
     console.warn(`App running on port ${port}. THIS IS INSECURE`);
   });
@@ -174,7 +175,9 @@ if (isInsecure) {
   const cert_path = process.env.CERT_PATH;
   const key = fs.readFileSync(cert_path + "privkey.pem");
   const cert = fs.readFileSync(cert_path + "cert.pem");
-  var httpsServer = https.createServer({ key: key, cert: cert }, app);
+  var httpsServer = applyServerTimeouts(
+    https.createServer({ key: key, cert: cert }, app)
+  );
   httpsServer.listen(port, () => {
     console.log(`App running on port ${port}.`);
   });
