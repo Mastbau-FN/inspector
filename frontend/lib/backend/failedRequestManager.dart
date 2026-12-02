@@ -605,14 +605,21 @@ List<String> multipartFileCandidates(RequestData request, String raw) {
   return candidates.where((candidate) => candidate.trim().isNotEmpty).toList();
 }
 
-Future<void> _canonicalizeImageMultipartFilenames(RequestData req) async {
-  if (req.route != '/image/set') return;
+/// Resolves the queued files of an image upload and returns those that no longer
+/// exist. They are dropped from the request, so that the remaining photos are
+/// still uploaded. Throws if none of the photos is left.
+@visibleForTesting
+Future<List<String>> canonicalizeImageMultipartFilenames(
+    RequestData req) async {
+  if (req.route != '/image/set') return const [];
   final names = req.multipartFileNames;
-  if (names == null || names.isEmpty) return;
+  if (names == null || names.isEmpty) return const [];
 
   final scope = _extractScopeFromRequest(req);
   final updated = <String>[];
   final used = <String>{};
+  final missing = <String>[];
+  MultipartFileUnavailableException? firstMissing;
 
   for (final raw in names) {
     final cleaned = raw.trim();
@@ -638,12 +645,17 @@ Future<void> _canonicalizeImageMultipartFilenames(RequestData req) async {
     }
 
     if (sourceName == null || sourceFile == null) {
-      throw MultipartFileUnavailableException(
+      final unavailable = MultipartFileUnavailableException(
         cleaned,
         reason: lookupError ??
             'queued upload file was not found in any known scope',
         candidates: candidates,
       );
+      // An unreadable file may still exist, so the request has to be kept.
+      if (lookupError != null) throw unavailable;
+      missing.add(cleaned);
+      firstMissing ??= unavailable;
+      continue;
     }
 
     DateTime ts;
@@ -700,7 +712,10 @@ Future<void> _canonicalizeImageMultipartFilenames(RequestData req) async {
     updated.add(canonicalName);
   }
 
+  if (updated.isEmpty && firstMissing != null) throw firstMissing;
+
   req.multipartFileNames = updated;
+  return missing;
 }
 
 int _syncDependencyRank(RequestData? request) {
@@ -719,8 +734,10 @@ int _syncDependencyRank(RequestData? request) {
     }
   }
   if (route == '/pruefer/touch') return 5;
-  if (route == '/update') return 40;
-  if (route == '/image/set') return 50;
+  // An upload carries a snapshot of its entry, and the backend may write that
+  // snapshot back with the first photo. Later changes have to follow it.
+  if (route == '/image/set') return 40;
+  if (route == '/update') return 50;
   if (route == '/setMainImgH') return 60;
   if (route == '/deleteImgH') return 70;
   if (route == '/delete') return 80;
@@ -728,7 +745,7 @@ int _syncDependencyRank(RequestData? request) {
 }
 
 /// Creation requests must establish server ids before dependent image uploads
-/// are patched and sent. The original chronological order is retained within
+/// are patched and sent, and updates are sent after the uploads. The original chronological order is retained within
 /// each dependency level.
 @visibleForTesting
 List<(String, RequestData?)> sortSyncRequestsForDependencies(
@@ -1059,7 +1076,9 @@ Future<void> deleteInspectionFromDevice(InspectionLocation inspection) async {
   } catch (_) {}
 }
 
-Future<List<InspectionLocation>> _fetchRemoteInspectionsForCleanup() async {
+/// Returns null if the list is unknown, which must not be confused with an empty
+/// list: everything that is missing in it is removed from the device.
+Future<List<InspectionLocation>?> _fetchRemoteInspectionsForCleanup() async {
   try {
     final rap =
         API().remote.getNextDatapoint<InspectionLocation, WithOffline?>(null);
@@ -1067,21 +1086,22 @@ Future<List<InspectionLocation>> _fetchRemoteInspectionsForCleanup() async {
 
     if (response is http.StreamedResponse) {
       final res = await http.Response.fromStream(response);
-      if (res.statusCode ~/ 100 != 2) return [];
+      if (res.statusCode ~/ 100 != 2) return null;
       return await rap.parser(res);
     } else if (response is http.Response) {
-      if (response.statusCode ~/ 100 != 2) return [];
+      if (response.statusCode ~/ 100 != 2) return null;
       return await rap.parser(response);
     }
   } catch (e) {
     debugPrint('Failed to fetch remote inspections: $e');
   }
-  return [];
+  return null;
 }
 
 Future<void> _pruneLocalInspections() async {
   try {
     final remoteInspections = await _fetchRemoteInspectionsForCleanup();
+    if (remoteInspections == null) return;
     final remoteIds = remoteInspections.map((insp) => insp.id).toSet();
     final localInspections = await API()
         .local
@@ -1192,7 +1212,8 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
     }
 
     bool success = true;
-    int quarantinedRequests = 0;
+    final quarantinedRequestIds = <String>{};
+    int skippedFiles = 0;
     final grouped = _groupRequestsByInspection(failedReqs);
     final totalRequests =
         grouped.values.fold<int>(0, (acc, list) => acc + list.length);
@@ -1469,7 +1490,15 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
           await _retryWithBackoff(
             operation: () async {
               // Verwende die verbesserte Methode für Socket-Fehler
-              await _canonicalizeImageMultipartFilenames(rd);
+              final missingFiles =
+                  await canonicalizeImageMultipartFilenames(rd);
+              if (missingFiles.isNotEmpty) {
+                skippedFiles += missingFiles.length;
+                debugPrint(
+                  'Upload $docID: ${missingFiles.length} fehlende Datei(en) '
+                  'übersprungen, die übrigen werden gesendet.',
+                );
+              }
               await ensureParentLocalIdIfMissing(rd);
               patchRequestInPlace(rd);
               if (imageUploadNeedsServerId(rd)) {
@@ -1650,7 +1679,7 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
               'route': rd.route,
             },
           );
-          quarantinedRequests++;
+          quarantinedRequestIds.add(docID);
           debugPrint(
             'Nicht wiederherstellbarer Upload $docID wurde isoliert; '
             'Synchronisierung wird fortgesetzt: $e',
@@ -1686,7 +1715,10 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
 
     if (success) {
       try {
-        await _cleanupMultipartFilesFromRequests(failedReqs);
+        // Files of quarantined requests were not uploaded and must be kept.
+        await _cleanupMultipartFilesFromRequests(failedReqs
+            .where((entry) => !quarantinedRequestIds.contains(entry.$1))
+            .toList());
         await _pruneLocalInspections();
         await _resetForceOfflineFlagsForAllLocalInspections();
       } catch (e) {
@@ -1695,6 +1727,7 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
     }
 
     // Ende
+    final skippedUploads = quarantinedRequestIds.length + skippedFiles;
     final finalOverall = progress.overallProgress;
     debugPrint('Final overall progress: $finalOverall');
 
@@ -1715,11 +1748,11 @@ _retryFailedRequestsIsolate(_RetryFailedRequestsIsolateInput input) async {
                 id: 999, // Eindeutige ID für die Erfolgsbenachrichtigung
                 channelKey:
                     'mbg_all_notifications', // GEÄNDERT: Neuer gemeinsamer Kanal
-                title: quarantinedRequests > 0
+                title: skippedUploads > 0
                     ? '⚠️ Upload Sync mit Hinweisen'
                     : '✅ Upload Sync Done',
-                body: quarantinedRequests > 0
-                    ? '$quarantinedRequests Bild-Upload(s) wurden übersprungen, '
+                body: skippedUploads > 0
+                    ? '$skippedUploads Bild-Upload(s) wurden übersprungen, '
                         'weil die lokale Datei fehlte. Alle übrigen Änderungen '
                         'wurden synchronisiert.'
                     : 'Offline Änderungen wurden erfolgreich synchronisiert.',

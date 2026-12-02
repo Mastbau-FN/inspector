@@ -140,6 +140,29 @@ extension _Parser on http.BaseResponse {
   }
 }
 
+/// A change counts as saved only if the backend confirmed it. Everything else has
+/// to fail, so that the request is kept in the offline queue.
+@visibleForTesting
+http.Response requireSuccessfulMutation(http.Response? res) {
+  if (res == null || res.statusCode ~/ 100 != 2) {
+    throw BackendCommunicationException(
+        'we need a 2xx, but got ${res?.statusCode}');
+  }
+  return res;
+}
+
+/// Whether the backend answered that it did not delete an entry.
+@visibleForTesting
+bool wasDeletionRejected(String? body) {
+  if (body == null || body.isEmpty) return false;
+  try {
+    final decoded = jsonDecode(body);
+    return decoded is Map && decoded['success'] == false;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// backend Singleton to provide all functionality related to the backend
 class Remote {
   // MARK: internals
@@ -924,7 +947,7 @@ class Remote {
         _maybeShowToast(
             "${S.current!.anUnknownErrorOccured}, ${res.statusCode}: ${res.reasonPhrase}");
       }
-      return res;
+      return requireSuccessfulMutation(res);
     }
 
     return RequestAndParser(rd: rd, parser: parser);
@@ -1139,7 +1162,12 @@ class Remote {
     return RequestAndParser(
         rd: rap.rd,
         parser: (x) async {
-          return (await rap.parser(x))?.body;
+          final body = (await rap.parser(x))?.body;
+          if (wasDeletionRejected(body)) {
+            _maybeShowToast(
+                'Der Eintrag wurde nicht gelöscht, weil er von jemand anderem angelegt wurde.');
+          }
+          return body;
         });
   }
 
@@ -1183,7 +1211,8 @@ class Remote {
       },
     );
 
-    parser(http.BaseResponse? res) => res?.forceRes()?.body;
+    parser(http.BaseResponse? res) =>
+        requireSuccessfulMutation(res?.forceRes()).body;
 
     return RequestAndParser(rd: rd, parser: parser);
   }

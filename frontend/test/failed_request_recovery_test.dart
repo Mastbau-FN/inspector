@@ -40,8 +40,8 @@ void main() {
         '/set:category',
         '/set:checkpoint',
         '/set:defect',
-        '/update:defect',
         '/image/set:defect',
+        '/update:defect',
         '/setMainImgH:defect',
       ],
     );
