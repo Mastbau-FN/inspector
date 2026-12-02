@@ -27,6 +27,15 @@ db.pool = new Pool({
   password: process.env.POSTGRES_PASSWORD,
   port: process.env.POSTGRES_PORT,
 });
+
+// An idle connection fails when the database restarts. Without a listener that
+// error ends the process; the pool itself replaces the connection on demand.
+db.pool.on("error", (error) => {
+  logger.logEvent("error", "database", "idle-connection-failed", null, {
+    ...logger.errorContext(error),
+  });
+});
+
 db.pool.asyncQuery = (querystring, args) => {
   const startedAt = Date.now();
   const sql = _sqlSummary(querystring);
