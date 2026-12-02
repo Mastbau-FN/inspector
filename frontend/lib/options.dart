@@ -16,7 +16,10 @@ class Options {
   var canBeOffline = true;
   var forceOffline = false;
   //
-  var useMobileNetworkForUpload = false;
+  // Stored under a new key: the old value was false on every device without
+  // anybody having chosen it, and it never had an effect.
+  @JsonKey(name: 'mobileUploadAllowed', defaultValue: true)
+  var useMobileNetworkForUpload = true;
   var useMobileNetworkForDownload = true;
   //
 
