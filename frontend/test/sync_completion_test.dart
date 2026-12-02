@@ -7,7 +7,6 @@ import 'package:MBG_Inspektionen/l10n/app_localizations_de.dart';
 import 'package:MBG_Inspektionen/l10n/locales.dart';
 import 'package:MBG_Inspektionen/pages/settings/settingsView.dart';
 import 'package:awesome_notifications/awesome_notifications_platform_interface.dart';
-import 'package:MBG_Inspektionen/options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -216,8 +215,6 @@ void main() {
 
     testWidgets('names the reason if mobile uploads are not allowed',
         (tester) async {
-      Options().useMobileNetworkForUpload = false;
-      addTearDown(() => Options().useMobileNetworkForUpload = true);
       connections = ['mobile'];
       final element = await context(tester);
       final reported = <bool?>[];
